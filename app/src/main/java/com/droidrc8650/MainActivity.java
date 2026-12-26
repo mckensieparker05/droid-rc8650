@@ -30,6 +30,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
@@ -854,10 +855,15 @@ public class MainActivity extends Activity {
                           int filter, int resampling, int outRate, int[] params) {
         AudioTrack track = null;
         try {
-            synchronized (lock) {
+            List<String> pieces = Rc8650TtsService.splitText(
+                Rc8650TtsService.sanitizeAscii(text), 1200);
+        if (pieces.isEmpty()) {
+            setStatus("Ready.");
+            return;
+        }
+        synchronized (lock) {
                 nativeSetStage(h, resampling, filter);
                 nativeSetParams(h, params);
-                nativeSay(h, text, voice, speed, formant);
             }
             int minBuf = AudioTrack.getMinBufferSize(outRate,
                     AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -877,18 +883,25 @@ public class MainActivity extends Activity {
                     .build();
             track.play();
             short[] buf = new short[CHUNK];
-            while (!stopRequested) {
-                int n;
+            // One piece at a time: the chip's input buffer is 2 KB.
+            for (int piece = 0; piece < pieces.size() && !stopRequested; piece++) {
                 synchronized (lock) {
                     if (engine != h) break;
-                    n = nativeRead(h, buf);
+                    nativeSay(h, pieces.get(piece), voice, speed, formant);
                 }
-                if (n <= 0) break;
-                int off = 0;
-                while (off < n && !stopRequested) {
-                    int w = track.write(buf, off, n - off);
-                    if (w <= 0) break;
-                    off += w;
+                while (!stopRequested) {
+                    int n;
+                    synchronized (lock) {
+                        if (engine != h) break;
+                        n = nativeRead(h, buf);
+                    }
+                    if (n <= 0) break;
+                    int off = 0;
+                    while (off < n && !stopRequested) {
+                        int w = track.write(buf, off, n - off);
+                        if (w <= 0) break;
+                        off += w;
+                    }
                 }
             }
             boolean wasStopped = stopRequested;

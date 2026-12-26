@@ -504,8 +504,9 @@ public class Rc8650TtsService extends TextToSpeechService {
             return;
         }
 
-        String text = request.getText();
-        if (text == null) text = "";
+        // The firmware reads control bytes as commands, and its input buffer
+        // is 2 KB. Keep printable ASCII and split long text into utterances.
+        String text = sanitizeAscii(request.getText());
 
         int resampling = resamplingMode(storageDir(this));
         int filterHz = readSavedFilterHz(storageDir(this));
@@ -559,43 +560,49 @@ public class Rc8650TtsService extends TextToSpeechService {
             }
             nativeSetStage(engine, resampling, filterHz);
             nativeSetParams(engine, params);
-            for (int i = 0; i < pieces.size() && !stopRequested; i++)
-                nativeSayTts(engine, pieces.get(i), voice, ratePct, pitchPct);
         }
 
         boolean ok = false;
         short[] samples = new short[1024];
         byte[] bytes = new byte[2048];
         try {
-            while (!stopRequested) {
-                int n;
+            // Send one piece, read all its audio, then send the next. Queuing
+            // several pieces at once would overrun the chip's 2 KB input buffer.
+            for (int piece = 0; piece < pieces.size() && !stopRequested; piece++) {
                 synchronized (lock) {
-                    if (engine == 0) break;
-                    n = nativeRead(engine, samples);
+                    if (engine == 0 || stopRequested) break;
+                    nativeSayTts(engine, pieces.get(piece), voice, ratePct, pitchPct);
                 }
-                if (n <= 0) {
-                    ok = true;
-                    break;
-                }
-                int maxBytes = callback.getMaxBufferSize();
-                if (maxBytes < 2) maxBytes = 2;
-                int perChunk = maxBytes / 2;
-                int off = 0;
-                while (off < n && !stopRequested) {
-                    int chunk = Math.min(n - off, perChunk);
-                    if (bytes.length < chunk * 2) bytes = new byte[chunk * 2];
-                    for (int i = 0; i < chunk; i++) {
-                        short s = samples[off + i];
-                        bytes[i * 2] = (byte) (s & 0xff);
-                        bytes[i * 2 + 1] = (byte) ((s >> 8) & 0xff);
+                while (!stopRequested) {
+                    int n;
+                    synchronized (lock) {
+                        if (engine == 0) break;
+                        n = nativeRead(engine, samples);
                     }
-                    int r = callback.audioAvailable(bytes, 0, chunk * 2);
-                    if (r != TextToSpeech.SUCCESS) {
-                        ok = false;
-                        stopRequested = true;
+                    if (n <= 0) {
+                        if (piece == pieces.size() - 1) ok = true;
                         break;
                     }
-                    off += chunk;
+                    int maxBytes = callback.getMaxBufferSize();
+                    if (maxBytes < 2) maxBytes = 2;
+                    int perChunk = maxBytes / 2;
+                    int off = 0;
+                    while (off < n && !stopRequested) {
+                        int chunk = Math.min(n - off, perChunk);
+                        if (bytes.length < chunk * 2) bytes = new byte[chunk * 2];
+                        for (int i = 0; i < chunk; i++) {
+                            short s = samples[off + i];
+                            bytes[i * 2] = (byte) (s & 0xff);
+                            bytes[i * 2 + 1] = (byte) ((s >> 8) & 0xff);
+                        }
+                        int r = callback.audioAvailable(bytes, 0, chunk * 2);
+                        if (r != TextToSpeech.SUCCESS) {
+                            ok = false;
+                            stopRequested = true;
+                            break;
+                        }
+                        off += chunk;
+                    }
                 }
             }
         } catch (Throwable t) {
@@ -609,8 +616,19 @@ public class Rc8650TtsService extends TextToSpeechService {
         }
     }
 
+    /** Keep printable ASCII only. The firmware reads other bytes as controls. */
+    static String sanitizeAscii(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            sb.append(c >= 0x20 && c <= 0x7e ? c : ' ');
+        }
+        return sb.toString();
+    }
+
     /** Split long text at sentence or word boundaries so no piece overflows the chip's input buffer. */
-    private static List<String> splitText(String text, int max) {
+    static List<String> splitText(String text, int max) {
         List<String> out = new ArrayList<String>();
         int n = text.length();
         int start = 0;

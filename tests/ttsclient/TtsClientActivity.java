@@ -61,16 +61,19 @@ public class TtsClientActivity extends Activity {
                         Log.i(TAG, "onError " + utteranceId);
                     }
                 });
+                String text = getIntent() == null ? null
+                        : getIntent().getStringExtra("text");
+                if (text == null || text.isEmpty())
+                    text = "Hello from the Android text to speech test.";
                 String out = getIntent() == null ? null
                         : getIntent().getStringExtra("file");
                 if (out != null) {
                     File f = new File(getExternalFilesDir(null), out);
                     int r = tts.synthesizeToFile(
-                            "Hello from the Android text to speech test.",
-                            null, f, "utterance-1");
+                            text, null, f, "utterance-1");
                     Log.i(TAG, "synthesizeToFile " + f + " result=" + r);
                 } else {
-                    int r = tts.speak("Hello from the Android text to speech test.",
+                    int r = tts.speak(text,
                             TextToSpeech.QUEUE_FLUSH, null, "utterance-1");
                     Log.i(TAG, "speak result=" + r);
                 }
