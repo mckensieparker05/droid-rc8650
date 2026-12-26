@@ -104,6 +104,9 @@ public class MainActivity extends Activity {
     private int formantMax = 9;
     private int lastVoiceIndex = -1;
     private boolean restoringUi = false;
+    // Saved settings are written only after they have been loaded. A failed
+    // firmware load must not overwrite them with the default control values.
+    private boolean paramsLoaded = false;
 
     private class ParamSlider {
         final String title;
@@ -582,7 +585,7 @@ public class MainActivity extends Activity {
 
     /** Save every chip parameter for the TTS service (and the next app start). */
     private void saveParams() {
-        if (restoringUi) return;
+        if (restoringUi || !paramsLoaded) return;
         StringBuilder sb = new StringBuilder();
         sb.append("pitch=").append(pitchRow.get()).append('\n');
         sb.append("articulation=").append(articRow.get()).append('\n');
@@ -655,6 +658,7 @@ public class MainActivity extends Activity {
             updateLabels();
         } finally {
             restoringUi = false;
+            paramsLoaded = true;
         }
     }
 
@@ -686,10 +690,23 @@ public class MainActivity extends Activity {
             synchronized (lock) {
                 opened = engine != 0;
             }
-            if (opened) {
+            File saved = new File(Rc8650TtsService.storageDir(this), "firmware.srec");
+            if (!opened) {
+                // A bad pick closed the engine. Reload the saved image so the
+                // app keeps working with the firmware it had.
+                if (saved.exists()) {
+                    try {
+                        byte[] old = readAll(new java.io.FileInputStream(saved));
+                        openFirmware(old, false);
+                        Toast.makeText(this,
+                                "Could not load the new file. Kept the old firmware.",
+                                Toast.LENGTH_LONG).show();
+                    } catch (Exception ignored) {
+                    }
+                }
+            } else {
                 // Save the unpacked S-record text for the TTS service and the
                 // next start. Do not overwrite a good image with a bad pick.
-                File saved = new File(Rc8650TtsService.storageDir(this), "firmware.srec");
                 File tmp = new File(saved.getParentFile(), "firmware.srec.tmp");
                 FileOutputStream out = new FileOutputStream(tmp);
                 try {

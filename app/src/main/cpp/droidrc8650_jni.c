@@ -237,6 +237,17 @@ static void apply_voice (engine_t *g, int voice, int v86, int speed, int formant
     send_num(g, pfr, 'B');
 }
 
+/* Queue text and end it with NUL, not CR. With the punctuation filter set to
+ * All the chip speaks CR (it says "return"); NUL ends the utterance silently
+ * in every punctuation mode. The Java callers pass printable ASCII only, so
+ * the text has no control bytes of its own. */
+static void say_nul (engine_t *g, const char *text)
+{
+    if (!g || !text || !*text) return;
+    rc8650_write(g->e, text, strlen(text));
+    rc8650_write(g->e, "\0", 1);
+}
+
 JNIEXPORT void JNICALL
 Java_com_droidrc8650_MainActivity_nativeSay(JNIEnv *env, jobject thiz, jlong h,
                                             jstring jtext, jint voice, jint speed, jint formant)
@@ -247,7 +258,7 @@ Java_com_droidrc8650_MainActivity_nativeSay(JNIEnv *env, jobject thiz, jlong h,
 
     const char *text = (*env)->GetStringUTFChars(env, jtext, NULL);
     if (text) {
-        rc8650_say(g->e, text);
+        say_nul(g, text);
         (*env)->ReleaseStringUTFChars(env, jtext, text);
     }
 }
@@ -329,7 +340,7 @@ Java_com_droidrc8650_MainActivity_nativeSayTts(JNIEnv *env, jobject thiz, jlong 
 
     const char *text = (*env)->GetStringUTFChars(env, jtext, NULL);
     if (text) {
-        rc8650_say(g->e, text);
+        say_nul(g, text);
         (*env)->ReleaseStringUTFChars(env, jtext, text);
     }
 }
