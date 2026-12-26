@@ -22,9 +22,11 @@ The RC8650 firmware image is copyrighted and is **not** in this repo. You must
 supply your own `.srec` firmware file (for example, a DoubleTalk RC8650 image).
 
 On first start, the app asks you to pick the firmware file with the Android file
-picker. The app copies it to its own device-protected storage
+picker. The app accepts a raw `.srec` image or a gzip-compressed `.srec.gz`
+image. It copies the unpacked image to its own device-protected storage
 (`firmware.srec`), so it is available early at boot, before the phone is
-unlocked. To replace the firmware, pick a new file in the app.
+unlocked. To replace the firmware, pick a new file in the app. A bad pick does
+not replace the saved image.
 
 ## Requirements
 

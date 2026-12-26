@@ -296,8 +296,8 @@ public class Rc8650TtsService extends TextToSpeechService {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             int n;
-            while ((n = in.read(buf)) > 0) {
-                bos.write(buf, 0, n);
+            while ((n = in.read(buf)) != -1) {
+                if (n > 0) bos.write(buf, 0, n);
                 if (bos.size() > 8 * 1024 * 1024)
                     throw new Exception("file is too large for a firmware image");
             }

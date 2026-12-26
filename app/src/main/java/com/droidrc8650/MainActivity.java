@@ -24,11 +24,13 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
 
@@ -244,9 +246,9 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
+                // No EXTRA_MIME_TYPES: a .srec file often has no MIME type,
+                // and some file pickers hide files when a MIME list is given.
                 i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES,
-                        new String[]{"application/octet-stream", "text/plain", "*/*"});
                 try {
                     startActivityForResult(i, REQ_PICK);
                 } catch (Exception e) {
@@ -677,18 +679,50 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cannot open file", Toast.LENGTH_LONG).show();
                 return;
             }
-            byte[] bytes = readAll(in);
-            File saved = new File(Rc8650TtsService.storageDir(this), "firmware.srec");
-            FileOutputStream out = new FileOutputStream(saved);
-            try {
-                out.write(bytes);
-            } finally {
-                out.close();
-            }
+            byte[] bytes = decodeFirmware(readAll(in));
             openFirmware(bytes, true);
+            boolean opened;
+            synchronized (lock) {
+                opened = engine != 0;
+            }
+            if (opened) {
+                // Save the unpacked S-record text for the TTS service and the
+                // next start. Do not overwrite a good image with a bad pick.
+                File saved = new File(Rc8650TtsService.storageDir(this), "firmware.srec");
+                File tmp = new File(saved.getParentFile(), "firmware.srec.tmp");
+                FileOutputStream out = new FileOutputStream(tmp);
+                try {
+                    out.write(bytes);
+                } finally {
+                    out.close();
+                }
+                if (!tmp.renameTo(saved)) {
+                    FileOutputStream out2 = new FileOutputStream(saved);
+                    try {
+                        out2.write(bytes);
+                    } finally {
+                        out2.close();
+                    }
+                    tmp.delete();
+                }
+            }
         } catch (Exception e) {
             Toast.makeText(this, "Load failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Accept a raw .srec, a gzip-compressed .srec.gz, or a file with a UTF-8 BOM. */
+    private static byte[] decodeFirmware(byte[] raw) throws Exception {
+        if (raw.length >= 2 && (raw[0] & 0xff) == 0x1f && (raw[1] & 0xff) == 0x8b) {
+            return readAll(new GZIPInputStream(new ByteArrayInputStream(raw)));
+        }
+        if (raw.length >= 3 && (raw[0] & 0xff) == 0xef
+                && (raw[1] & 0xff) == 0xbb && (raw[2] & 0xff) == 0xbf) {
+            byte[] out = new byte[raw.length - 3];
+            System.arraycopy(raw, 3, out, 0, out.length);
+            return out;
+        }
+        return raw;
     }
 
     private static byte[] readAll(InputStream in) throws Exception {
@@ -696,8 +730,8 @@ public class MainActivity extends Activity {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             int n;
-            while ((n = in.read(buf)) > 0) {
-                bos.write(buf, 0, n);
+            while ((n = in.read(buf)) != -1) {
+                if (n > 0) bos.write(buf, 0, n);
                 if (bos.size() > 8 * 1024 * 1024)
                     throw new Exception("file is too large for a firmware image");
             }
@@ -721,6 +755,9 @@ public class MainActivity extends Activity {
                 setControlsEnabled(false);
                 firmwareLabel.setText("Firmware: not loaded");
                 setStatus("Firmware error: " + e.getMessage());
+                if (announce)
+                    Toast.makeText(this, "Firmware error: " + e.getMessage(),
+                            Toast.LENGTH_LONG).show();
                 return;
             }
             engine = h;
