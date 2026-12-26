@@ -86,6 +86,10 @@ Java_com_droidrc8650_MainActivity_nativeOpen(JNIEnv *env, jobject thiz, jbyteArr
         throw_ise(env, "Firmware did not answer the profile probe");
         return 0;
     }
+    /* Every command stream sets STM, so the chip reports the start and end of
+     * its own output.  The library then ends an utterance on that message
+     * instead of guessing from silence, which could cut speech short. */
+    rc8650_set_status_messages(e, 1);
     /* Default stage: smooth, output filter off. */
     apply_stage(g, 0, 0);
     return (jlong)(intptr_t)g;
@@ -174,12 +178,15 @@ Java_com_droidrc8650_MainActivity_nativeVoiceFormant(JNIEnv *env, jobject thiz, 
     return (jint)f;
 }
 
-/* Send a numeric chip command such as "3O" or "129G". */
+/* Send a chip command such as CTRL+A "3O" or CTRL+A "129G".  The command
+ * ends at its letter, so no CR is sent: with the punctuation filter set to All
+ * the chip speaks a CR as "return".  NVDA builds its commands the same way. */
 static void send_num (engine_t *g, int value, char letter)
 {
     char cmd[32];
-    snprintf(cmd, sizeof cmd, "%d%c", value, letter);
-    rc8650_command(g->e, cmd);
+    int n = snprintf(cmd, sizeof cmd, "\x01%d%c", value, letter);
+    if (n > 0)
+        rc8650_write(g->e, cmd, (size_t)n);
 }
 
 static int clamp_int (int v, int lo, int hi)
@@ -198,20 +205,25 @@ static int param_or (const engine_t *g, int idx, int preset_val, int def)
 }
 
 /* Apply a voice and all chip parameters.  v86 < 0 keeps the power-on speed
- * scale.  Every parameter is sent explicitly so it follows the selected
+ * scale.  pitch_override >= 0 replaces the saved pitch (for Android's pitch
+ * multiplier).  Every parameter is sent explicitly so it follows the selected
  * voice and the saved settings even after an earlier utterance changed it. */
-static void apply_voice (engine_t *g, int voice, int v86, int speed, int formant)
+static void apply_voice (engine_t *g, int voice, int v86, int speed, int formant,
+                         int pitch_override)
 {
     const rc8650_profile *p = &g->prof;
     const rc8650_preset *q;
-    unsigned por = p->por_default;
+    /* STM (bit 0) makes the chip report the start and end of its output. */
+    unsigned por = p->por_default | 0x01u;
     int pitch, artic, tone, expr, rev, delay, vol, pfr;
 
     if (voice < 0 || (unsigned)voice >= p->voices) voice = 0;
     if (speed < 0) speed = 0;
     q = &p->preset[voice];
     formant = clamp_int(formant, 0, (int)p->formant_max);
-    pitch = clamp_int(param_or(g, 0, q->pitch, 50), 0, 99);
+    pitch = pitch_override >= 0 ? pitch_override
+                                : param_or(g, 0, q->pitch, 50);
+    pitch = clamp_int(pitch, 0, 99);
     artic = clamp_int(param_or(g, 1, q->articulation, 5), 0, 9);
     tone  = clamp_int(param_or(g, 3, q->tone, 1), 0, 2);
     expr  = clamp_int(param_or(g, 4, q->expression, 5), 0, 9);
@@ -254,7 +266,7 @@ Java_com_droidrc8650_MainActivity_nativeSay(JNIEnv *env, jobject thiz, jlong h,
 {
     engine_t *g = (engine_t *)(intptr_t)h;
     if (!g || !jtext) return;
-    apply_voice(g, voice, -1, speed, formant);
+    apply_voice(g, voice, -1, speed, formant, -1);
 
     const char *text = (*env)->GetStringUTFChars(env, jtext, NULL);
     if (text) {
@@ -276,6 +288,7 @@ Java_com_droidrc8650_MainActivity_nativeSayTts(JNIEnv *env, jobject thiz, jlong 
     int v86 = -1;
     int speed = 0;
     int formant;
+    int pitch;
     int v;
 
     if (voice < 0 || (unsigned)voice >= p->voices) voice = 0;
@@ -323,20 +336,16 @@ Java_com_droidrc8650_MainActivity_nativeSayTts(JNIEnv *env, jobject thiz, jlong 
         if (speed > max) speed = max;
     }
 
-    /* Pitch: shift all formants symmetrically about the voice's own (or the
-     * saved) formant setting.  Pitch 25% reaches formant 0, 400% reaches
-     * formant_max. */
+    /* Pitch: Android's multiplier scales the chip's own pitch setting (nP,
+     * 0-99) about the saved or preset value.  Formant comes from the saved
+     * or preset setting, as it does in the app. */
+    pitch = param_or(g, 0, p->preset[v].pitch, 50);
+    pitch = (int)lround((double)pitch * (double)pitch_pct / 100.0);
+    pitch = clamp_int(pitch, 0, 99);
     formant = param_or(g, 2, p->preset[v].formant, 0);
-    if (formant > (int)p->formant_max) formant = (int)p->formant_max;
-    if (pitch_pct != 100 && p->formant_max > 0) {
-        double oct = log((double)pitch_pct / 100.0) / log(2.0);
-        int delta = (int)lround(oct * (double)p->formant_max / 2.0);
-        formant += delta;
-        if (formant < 0) formant = 0;
-        if (formant > (int)p->formant_max) formant = (int)p->formant_max;
-    }
+    formant = clamp_int(formant, 0, (int)p->formant_max);
 
-    apply_voice(g, v, v86, speed, formant);
+    apply_voice(g, v, v86, speed, formant, pitch);
 
     const char *text = (*env)->GetStringUTFChars(env, jtext, NULL);
     if (text) {
