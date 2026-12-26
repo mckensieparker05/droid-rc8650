@@ -249,6 +249,10 @@ public class Rc8650TtsService extends TextToSpeechService {
         }
         if (punctuation >= 0 || numbers >= 0 || lz >= 0 || years >= 0) {
             if (punctuation < 0) punctuation = 2;
+            // Old files used the chip's mode 0 for "All"; that mode reads the
+            // word "space" for every space.  Use mode 1 (all punctuation
+            // except CR, LF and space) instead.
+            if (punctuation == 0) punctuation = 1;
             if (numbers < 0) numbers = 1;
             if (lz < 0) lz = 1;
             if (years < 0) years = 1;

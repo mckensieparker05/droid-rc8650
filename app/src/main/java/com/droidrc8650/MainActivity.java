@@ -51,7 +51,10 @@ public class MainActivity extends Activity {
             "D/A staircase (48 kHz, images kept)",
             "BookPort (staircase, images at 10.49 kHz, gentle 5 kHz filter)"};
     private static final String[] TONE_LABELS = {"Bass (0)", "Normal (1)", "Treble (2)"};
-    private static final String[] PUNC_LABELS = {"All", "Most", "Some", "None"};
+    // Chip punctuation modes: 1 = all punctuation except CR, LF and space;
+    // 2 = some symbols; 3 = none.  The chip's mode 0 ("All") also reads the
+    // word "space" for every space, so it is never used.
+    private static final String[] PUNC_LABELS = {"All punctuation", "Some symbols", "None"};
 
     private native long nativeOpen(byte[] srec);
     private native void nativeClose(long h);
@@ -570,8 +573,18 @@ public class MainActivity extends Activity {
         yearsBox.setEnabled(on);
     }
 
+    /** Spinner position -> chip nB punctuation mode (1, 2 or 3). */
+    private static int puncToChipMode(int pos) {
+        return pos <= 0 ? 1 : (pos == 1 ? 2 : 3);
+    }
+
+    /** Chip nB punctuation mode -> spinner position. */
+    private static int chipModeToPuncPos(int mode) {
+        return mode <= 1 ? 0 : (mode == 2 ? 1 : 2);
+    }
+
     private int[] collectParams() {
-        int punct = Math.max(0, punctuationSpinner.getSelectedItemPosition()) & 3;
+        int punct = puncToChipMode(Math.max(0, punctuationSpinner.getSelectedItemPosition()));
         int pfr = punct
                 | (numbersBox.isChecked() ? 4 : 0)
                 | (leadingZerosBox.isChecked() ? 8 : 0)
@@ -595,7 +608,8 @@ public class MainActivity extends Activity {
         sb.append("reverb=").append(reverbRow.get()).append('\n');
         sb.append("worddelay=").append(delayRow.get()).append('\n');
         sb.append("volume=").append(volumeRow.get()).append('\n');
-        sb.append("punctuation=").append(Math.max(0, punctuationSpinner.getSelectedItemPosition())).append('\n');
+        sb.append("punctuation=").append(puncToChipMode(Math.max(0,
+                punctuationSpinner.getSelectedItemPosition()))).append('\n');
         sb.append("numbers=").append(numbersBox.isChecked() ? 1 : 0).append('\n');
         sb.append("leadingzeros=").append(leadingZerosBox.isChecked() ? 1 : 0).append('\n');
         sb.append("years=").append(yearsBox.isChecked() ? 1 : 0);
@@ -651,7 +665,7 @@ public class MainActivity extends Activity {
             reverbRow.set(saved[5] >= 0 ? saved[5] : preset[5]);
             delayRow.set(saved[6] >= 0 ? saved[6] : preset[6]);
             volumeRow.set(saved[7] >= 0 ? saved[7] : preset[7]);
-            punctuationSpinner.setSelection(pfr & 3);
+            punctuationSpinner.setSelection(chipModeToPuncPos(pfr & 3));
             numbersBox.setChecked((pfr & 4) != 0);
             leadingZerosBox.setChecked((pfr & 8) != 0);
             yearsBox.setChecked((pfr & 16) == 0);

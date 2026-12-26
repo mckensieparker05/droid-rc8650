@@ -231,6 +231,9 @@ static void apply_voice (engine_t *g, int voice, int v86, int speed, int formant
     delay = clamp_int(param_or(g, 6, q->word_delay, 0), 0, 15);
     vol   = clamp_int(param_or(g, 7, 5, 5), 0, 9);
     pfr   = clamp_int(param_or(g, 8, 14, 14), 0, 31);
+    /* He does not use mode 0 ("All"): it reads the word "space" for every
+     * space.  Mode 1 is all punctuation except CR, LF and space. */
+    if ((pfr & 3) == 0) pfr |= 1;
 
     if (v86 >= 0) {
         por = (por & ~0x80u) | (v86 ? 0x80u : 0u);
