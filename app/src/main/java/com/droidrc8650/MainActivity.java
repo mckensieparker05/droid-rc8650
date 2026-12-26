@@ -438,6 +438,7 @@ public class MainActivity extends Activity {
                 android.R.layout.simple_spinner_item, PUNC_LABELS);
         puncAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         punctuationSpinner.setAdapter(puncAdapter);
+        punctuationSpinner.setSelection(1, false); // default: Some symbols
         punctuationSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {

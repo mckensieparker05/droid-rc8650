@@ -626,7 +626,25 @@ public class Rc8650TtsService extends TextToSpeechService {
         StringBuilder sb = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            sb.append(c >= 0x20 && c <= 0x7e ? c : ' ');
+            switch (c) {
+                // Curly quotes, dashes and ellipsis are common in screen reader
+                // labels. Keep their meaning instead of turning them into spaces.
+                case '\u2018': case '\u2019': case '\u02bc':
+                    sb.append('\'');
+                    break;
+                case '\u201c': case '\u201d':
+                    sb.append('"');
+                    break;
+                case '\u2010': case '\u2011': case '\u2012':
+                case '\u2013': case '\u2014':
+                    sb.append('-');
+                    break;
+                case '\u2026':
+                    sb.append("...");
+                    break;
+                default:
+                    sb.append(c >= 0x20 && c <= 0x7e ? c : ' ');
+            }
         }
         return sb.toString();
     }
