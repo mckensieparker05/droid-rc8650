@@ -1,0 +1,23 @@
+# Firmware image - never share it
+firmware/
+*.srec
+
+# Local toolchain and build outputs
+toolchain/
+build/
+dist/
+build.log
+__pycache__/
+*.pyc
+
+# Signing key
+debug.keystore
+*.keystore
+*.jks
+
+# Third-party source (fetch separately)
+librc8650/
+gdb-14.2/
+
+# Test client build output
+tests/out/
